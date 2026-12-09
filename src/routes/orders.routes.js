@@ -20,7 +20,7 @@ const allowedTransitions = {
 // Ürün miktarını kontrol et
 function validQuantity(value) {
   const quantity = Number(value);
-  return Number.isFinite(quantity) && quantity > 0;
+  return Number.isInteger(quantity) && quantity > 0;
 }
 
 // Sipariş toplamını yeniden hesapla
@@ -40,7 +40,6 @@ async function updateOrderTotal(client, orderId) {
 
   return result.rows[0];
 }
-
 
 // --------------------------------------------------
 // MÜŞTERİNİN TESLİMAT VE SON SİPARİŞ BİLGİLERİNİ GETİRME
@@ -69,10 +68,7 @@ router.get(
            AND c.active = TRUE
            AND r.active = TRUE
            AND rs.active = TRUE
-         ORDER BY
-            rs.delivery_day,
-            rs.order_deadline_day,
-            rs.order_deadline_time`,
+         ORDER BY 1, 2, 3`,
         [req.user.id]
       );
 
@@ -602,14 +598,16 @@ router.patch(
             `UPDATE products
              SET stock = stock - $1
              WHERE id = $2`,
-            [item.quantity, item.product_id]
+            [Number(item.quantity), item.product_id]
           );
         }
       }
 
       // Onaylanmış sipariş iptal edilirse stokları iade et.
-      if (status === "CANCELLED" &&
-          ["APPROVED", "PREPARING"].includes(order.status)) {
+      if (
+        status === "CANCELLED" &&
+        ["APPROVED", "PREPARING"].includes(order.status)
+      ) {
         const itemsResult = await client.query(
           `SELECT product_id, quantity
            FROM order_items
@@ -622,7 +620,7 @@ router.patch(
             `UPDATE products
              SET stock = stock + $1
              WHERE id = $2`,
-            [item.quantity, item.product_id]
+            [Number(item.quantity), item.product_id]
           );
         }
       }
@@ -791,7 +789,9 @@ router.patch(
       const difference = quantity - oldQuantity;
 
       // Sipariş onaylandıysa stok farkını uygula.
-      if (["APPROVED", "PREPARING", "ON_THE_WAY"].includes(order.status)) {
+      if (
+        ["APPROVED", "PREPARING", "ON_THE_WAY"].includes(order.status)
+      ) {
         if (difference > 0 && Number(item.stock) < difference) {
           throw new Error("Yeterli stok bulunmuyor");
         }
@@ -903,7 +903,9 @@ router.post(
 
       const product = productResult.rows[0];
 
-      if (["APPROVED", "PREPARING", "ON_THE_WAY"].includes(order.status)) {
+      if (
+        ["APPROVED", "PREPARING", "ON_THE_WAY"].includes(order.status)
+      ) {
         if (Number(product.stock) < quantity) {
           throw new Error("Yeterli stok bulunmuyor");
         }
@@ -1007,12 +1009,14 @@ router.delete(
       const item = itemResult.rows[0];
 
       // Onaylanmış siparişten ürün silinirse stoğu iade et.
-      if (["APPROVED", "PREPARING", "ON_THE_WAY"].includes(order.status)) {
+      if (
+        ["APPROVED", "PREPARING", "ON_THE_WAY"].includes(order.status)
+      ) {
         await client.query(
           `UPDATE products
            SET stock = stock + $1
            WHERE id = $2`,
-          [item.quantity, item.product_id]
+          [Number(item.quantity), item.product_id]
         );
       }
 

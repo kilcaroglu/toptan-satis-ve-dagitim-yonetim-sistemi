@@ -1065,7 +1065,7 @@ export default function AdminProductsPage({ session }) {
                           <td>{purchase.supplier_name}</td>
                           <td>{purchase.invoice_number}</td>
                           <td>
-                            {purchase.quantity} {historyProduct.min_unit_label}
+                            {purchase.quantity} x {historyProduct.min_unit_label}
                           </td>
                           <td>{money(purchase.unit_cost)}</td>
                           <td>{money(purchase.total_price)}</td>

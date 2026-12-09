@@ -132,6 +132,12 @@ export default function AdminShipmentsPage({ session }) {
     setError("");
 
     try {
+      // Önce önümüzdeki 7 günün eksik sevkiyatlarını oluştur.
+      await request("/shipments/generate-week", {
+        method: "POST"
+      });
+
+      // Ardından güncel verileri getir.
       const [shipmentData, vehicleData, personnelData, routeData] =
         await Promise.all([
           request("/shipments"),

@@ -1126,3 +1126,36 @@
     font-size: 21px;
   }
 }
+
+/* Sipariş verme zaman aralığı */
+.customer-order-window-dates {
+  color: #7b8797;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.customer-order-window-status {
+  display: inline-flex;
+  align-self: flex-start;
+  width: fit-content;
+  padding: 5px 8px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.customer-order-window-status.open {
+  background: #e2f3e9;
+  color: #277548;
+}
+
+.customer-order-window-status.upcoming {
+  background: #fff4d9;
+  color: #946b12;
+}
+
+.customer-order-window-status.closed,
+.customer-order-window-status.invalid {
+  background: #fde8e8;
+  color: #a33b3b;
+}

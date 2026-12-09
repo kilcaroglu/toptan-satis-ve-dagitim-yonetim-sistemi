@@ -41,64 +41,141 @@ function formatDate(value) {
   });
 }
 
-// Son sipariş günü ve saatini okunabilir hale getirir.
-function formatDeliveryDeadline(day) {
+// Türkiye saatini tarayıcı saat diliminden bağımsız olarak alır.
+function getIstanbulNow() {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Istanbul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+
+  const values = Object.fromEntries(
+    parts.filter(part => part.type !== "literal").map(part => [part.type, Number(part.value)])
+  );
+
+  // İstanbul yerel tarih/saatini UTC ekseninde temsil ediyoruz.
+  return new Date(Date.UTC(
+    values.year, values.month - 1, values.day,
+    values.hour, values.minute, values.second
+  ));
+}
+
+function formatLocalDate(date) {
+  return date.toLocaleDateString("tr-TR", {
+    timeZone: "UTC",
+    weekday: "long",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+function getNextDeliveryDate(deliveryDays, now = getIstanbulNow()) {
+  const dayNumbers = deliveryDays
+    .map(day => Number(typeof day === "object" ? day.delivery_day : day))
+    .filter(day => day >= 1 && day <= 7);
+
+  if (!dayNumbers.length) return null;
+
+  const today = new Date(Date.UTC(
+    now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()
+  ));
+  const todayNumber = today.getUTCDay() === 0 ? 7 : today.getUTCDay();
+
+  const dates = dayNumbers.map(dayNumber => {
+    let difference = (dayNumber - todayNumber + 7) % 7;
+    if (difference === 0) difference = 7;
+    const date = new Date(today);
+    date.setUTCDate(date.getUTCDate() + difference);
+    return date;
+  });
+
+  dates.sort((a, b) => a - b);
+  return dates[0];
+}
+
+function getScheduleWindowInfo(day, now = getIstanbulNow()) {
+  const deliveryDay = Number(day.delivery_day);
   const deadlineDay = Number(day.order_deadline_day);
   const deadlineTime = day.order_deadline_time;
 
   if (
-    !deadlineDay ||
-    !deadlineTime ||
-    !DELIVERY_DAY_LABELS[deadlineDay]
+    !DELIVERY_DAY_LABELS[deliveryDay] ||
+    !DELIVERY_DAY_LABELS[deadlineDay] ||
+    !/^([01]\d|2[0-3]):[0-5]\d/.test(String(deadlineTime || ""))
   ) {
+    return { status: "invalid", label: "Sipariş takvimi tanımlanmamış" };
+  }
+
+  const deliveryDate = getNextDeliveryDate([day], now);
+  if (!deliveryDate) {
+    return { status: "invalid", label: "Teslimat tarihi hesaplanamadı" };
+  }
+
+  const daysBeforeDeadline = (deliveryDay - deadlineDay + 7) % 7;
+  const deadlineDate = new Date(deliveryDate);
+  deadlineDate.setUTCDate(deadlineDate.getUTCDate() - daysBeforeDeadline);
+
+  const [hour, minute] = String(deadlineTime).split(":").map(Number);
+  const start = new Date(Date.UTC(
+    deadlineDate.getUTCFullYear(),
+    deadlineDate.getUTCMonth(),
+    deadlineDate.getUTCDate(),
+    8, 0, 0
+  ));
+  const end = new Date(Date.UTC(
+    deadlineDate.getUTCFullYear(),
+    deadlineDate.getUTCMonth(),
+    deadlineDate.getUTCDate(),
+    hour, minute, 0
+  ));
+
+  // Bu haftanın sipariş süresi kapandıysa bir sonraki haftalık teslimatı göster.
+  if (now >= end) {
+    deliveryDate.setUTCDate(deliveryDate.getUTCDate() + 7);
+    deadlineDate.setUTCDate(deadlineDate.getUTCDate() + 7);
+    start.setUTCDate(start.getUTCDate() + 7);
+    end.setUTCDate(end.getUTCDate() + 7);
+  }
+
+  let status;
+  let label;
+  if (now < start) {
+    status = "upcoming";
+    label = "Henüz başlamadı";
+  } else if (now >= start && now < end) {
+    status = "open";
+    label = "Siparişe açık";
+  } else {
+    status = "closed";
+    label = "Sipariş süresi kapandı";
+  }
+
+  return {
+    status,
+    label,
+    deliveryDate,
+    deadlineDate,
+    start,
+    end,
+    deadlineTime: String(deadlineTime).slice(0, 5),
+  };
+}
+
+function formatDeliveryDeadline(day) {
+  const deadlineDay = Number(day.order_deadline_day);
+  const deadlineTime = day.order_deadline_time;
+
+  if (!deadlineDay || !deadlineTime || !DELIVERY_DAY_LABELS[deadlineDay]) {
     return "Son sipariş bilgisi tanımlanmamış.";
   }
 
-  return `${DELIVERY_DAY_LABELS[deadlineDay]} günü saat ${deadlineTime}'e kadar`;
-}
-
-// Teslimat günlerine göre bir sonraki planlı teslimat tarihini hesaplar.
-function getNextDeliveryDate(deliveryDays) {
-  if (!deliveryDays || deliveryDays.length === 0) {
-    return null;
-  }
-
-  const dayNumbers = deliveryDays
-    .map(day =>
-      Number(
-        typeof day === "object" ? day.delivery_day : day
-      )
-    )
-    .filter(day => day >= 1 && day <= 7);
-
-  if (dayNumbers.length === 0) {
-    return null;
-  }
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  // JavaScript'te Pazar 0, Pazartesi 1'dir.
-  // Bizim sistemimizde Pazar 7 olarak tutuluyor.
-  const todayNumber = today.getDay() === 0 ? 7 : today.getDay();
-
-  const upcomingDates = dayNumbers.map(dayNumber => {
-    let difference = (dayNumber - todayNumber + 7) % 7;
-
-    // Bugünü teslimat tarihi olarak göstermiyoruz.
-    if (difference === 0) {
-      difference = 7;
-    }
-
-    const date = new Date(today);
-    date.setDate(today.getDate() + difference);
-
-    return date;
-  });
-
-  upcomingDates.sort((a, b) => a - b);
-
-  return upcomingDates[0];
+  return `${DELIVERY_DAY_LABELS[deadlineDay]} günü 08:00–${String(deadlineTime).slice(0, 5)}`;
 }
 
 function CustomerDashboard({ session, onLogout }) {
@@ -108,6 +185,7 @@ function CustomerDashboard({ session, onLogout }) {
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
   const [deliveryDays, setDeliveryDays] = useState([]);
+  const [istanbulNow, setIstanbulNow] = useState(() => getIstanbulNow());
   const [productQuantities, setProductQuantities] = useState({});
 
   // Her müşterinin sepetini ayrı bir anahtarda saklıyoruz.
@@ -223,6 +301,15 @@ function CustomerDashboard({ session, onLogout }) {
     loadInitialData();
   }, []);
 
+  // Sipariş penceresi durumunu saat değiştikçe yenile.
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      setIstanbulNow(getIstanbulNow());
+    }, 15000);
+
+    return () => window.clearInterval(intervalId);
+  }, []);
+
   const categories = useMemo(() => {
     return [
       ...new Set(
@@ -259,18 +346,20 @@ function CustomerDashboard({ session, onLogout }) {
 
   // Sepette gösterilecek bir sonraki planlı teslimat tarihi.
   const nextDeliveryDate = useMemo(() => {
-    return getNextDeliveryDate(deliveryDays);
-  }, [deliveryDays]);
+    return getNextDeliveryDate(deliveryDays, istanbulNow);
+  }, [deliveryDays, istanbulNow]);
+
+  const scheduleWindowInfos = useMemo(
+    () => deliveryDays.map(day => getScheduleWindowInfo(day, istanbulNow)),
+    [deliveryDays, istanbulNow]
+  );
+
+  const hasOpenOrderWindow = scheduleWindowInfos.some(info => info.status === "open");
 
   const formattedNextDeliveryDate = useMemo(() => {
     if (!nextDeliveryDate) return "";
 
-    return nextDeliveryDate.toLocaleDateString("tr-TR", {
-      weekday: "long",
-      day: "2-digit",
-      month: "long",
-      year: "numeric",
-    });
+    return formatLocalDate(nextDeliveryDate);
   }, [nextDeliveryDate]);
 
   function addToCart(product, requestedQuantity) {
@@ -386,6 +475,11 @@ function CustomerDashboard({ session, onLogout }) {
 
     if (deliveryDays.length === 0) {
       setError("İlçeniz için henüz teslimat günü tanımlanmamış.");
+      return;
+    }
+
+    if (!hasOpenOrderWindow) {
+      setError("Şu anda sipariş verme süresi açık değil. Siparişler, son sipariş gününde saat 08.00'de açılır.");
       return;
     }
 
@@ -705,9 +799,15 @@ function CustomerDashboard({ session, onLogout }) {
                         </strong>
 
                         {typeof day === "object" && (
-                          <span>
-                            Son sipariş: {formatDeliveryDeadline(day)}
-                          </span>
+                          <>
+                            <span>Sipariş aralığı: {formatDeliveryDeadline(day)}</span>
+                            <span className="customer-order-window-dates">
+                              Açılış: {formatLocalDate(getScheduleWindowInfo(day, istanbulNow).start)} · Kapanış: {formatLocalDate(getScheduleWindowInfo(day, istanbulNow).end)}
+                            </span>
+                            <span className={`customer-order-window-status ${getScheduleWindowInfo(day, istanbulNow).status}`}>
+                              {getScheduleWindowInfo(day, istanbulNow).label}
+                            </span>
+                          </>
                         )}
                       </div>
                     );
@@ -1041,9 +1141,15 @@ function CustomerDashboard({ session, onLogout }) {
                                 </strong>
 
                                 {typeof day === "object" && (
-                                  <span>
-                                    Son sipariş: {formatDeliveryDeadline(day)}
-                                  </span>
+                                  <>
+                                    <span>Sipariş aralığı: {formatDeliveryDeadline(day)}</span>
+                                    <span className="customer-order-window-dates">
+                                      Açılış: {formatLocalDate(getScheduleWindowInfo(day, istanbulNow).start)} · Kapanış: {formatLocalDate(getScheduleWindowInfo(day, istanbulNow).end)}
+                                    </span>
+                                    <span className={`customer-order-window-status ${getScheduleWindowInfo(day, istanbulNow).status}`}>
+                                      {getScheduleWindowInfo(day, istanbulNow).label}
+                                    </span>
+                                  </>
                                 )}
                               </div>
                             );
@@ -1058,8 +1164,8 @@ function CustomerDashboard({ session, onLogout }) {
                           </strong>
 
                           <small>
-                            Teslimat tarihi, ilçenizin haftalık teslimat
-                            takvimine göre gösterilmektedir.
+                            Siparişler, son sipariş gününde saat 08.00'de açılır
+                            ve belirtilen son sipariş saatinde kapanır.
                           </small>
                         </div>
                       </>
@@ -1079,7 +1185,8 @@ function CustomerDashboard({ session, onLogout }) {
                       disabled={
                         loading ||
                         deliveryDays.length === 0 ||
-                        !nextDeliveryDate
+                        !nextDeliveryDate ||
+                        !hasOpenOrderWindow
                       }
                       onClick={createOrder}
                     >

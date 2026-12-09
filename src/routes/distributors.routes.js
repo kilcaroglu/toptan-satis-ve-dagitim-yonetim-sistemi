@@ -1,4 +1,3 @@
-
 import express from "express";
 import pool from "../db.js";
 import bcrypt from "bcryptjs";
@@ -9,7 +8,7 @@ import {
 
 const router = express.Router();
 
-// Şoför, dağıtıcı ve tahsildarları listele
+// Şoför ve dağıtıcıları listele
 router.get(
   "/",
   authMiddleware,
@@ -19,7 +18,7 @@ router.get(
       const result = await pool.query(
         `SELECT id, name, email, role, phone, active, created_at
          FROM users
-         WHERE role IN ('DRIVER', 'DISTRIBUTOR', 'COLLECTOR')
+         WHERE role IN ('DRIVER', 'DISTRIBUTOR')
          ORDER BY name`
       );
 
