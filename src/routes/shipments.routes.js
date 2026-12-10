@@ -1,4 +1,3 @@
-
 import express from "express";
 import pool from "../db.js";
 import {
@@ -642,7 +641,8 @@ router.get(
                )
                + rs.order_deadline_time
              ) > (now() AT TIME ZONE 'Europe/Istanbul')
-           ORDER BY s.shipment_date, s.id`
+           ORDER BY s.shipment_date, s.id`,
+          [req.user.id]
         );
       } else {
         return res.status(403).json({
@@ -819,6 +819,9 @@ router.patch(
   authMiddleware,
   roleMiddleware("ADMIN"),
   async (req, res) => {
+    let client;
+    let transactionStarted = false;
+
     try {
       const shipmentId = Number(req.params.id);
       const { status } = req.body;
@@ -841,7 +844,29 @@ router.patch(
         });
       }
 
-      const result = await pool.query(
+      client = await pool.connect();
+
+      await client.query("BEGIN");
+      transactionStarted = true;
+
+      const existingShipment = await client.query(
+        `SELECT id
+         FROM shipments
+         WHERE id = $1
+         FOR UPDATE`,
+        [shipmentId]
+      );
+
+      if (existingShipment.rows.length === 0) {
+        await client.query("ROLLBACK");
+        transactionStarted = false;
+
+        return res.status(404).json({
+          message: "Sevkiyat bulunamadı"
+        });
+      }
+
+      const result = await client.query(
         `UPDATE shipments
          SET status = $1
          WHERE id = $2
@@ -849,11 +874,28 @@ router.patch(
         [status, shipmentId]
       );
 
-      if (result.rows.length === 0) {
-        return res.status(404).json({
-          message: "Sevkiyat bulunamadı"
-        });
+      if (status === "PREPARING") {
+        await client.query(
+          `UPDATE orders
+           SET status = 'PREPARING',
+               updated_at = NOW()
+           WHERE shipment_id = $1
+             AND status = 'APPROVED'`,
+          [shipmentId]
+        );
+      } else if (status === "ON_THE_WAY") {
+        await client.query(
+          `UPDATE orders
+           SET status = 'ON_THE_WAY',
+               updated_at = NOW()
+           WHERE shipment_id = $1
+             AND status = 'PREPARING'`,
+          [shipmentId]
+        );
       }
+
+      await client.query("COMMIT");
+      transactionStarted = false;
 
       return res.json({
         message: "Sevkiyat durumu güncellendi",
@@ -863,11 +905,17 @@ router.patch(
         }
       });
     } catch (error) {
+      if (client && transactionStarted) {
+        await client.query("ROLLBACK").catch(console.error);
+      }
+
       console.error("Sevkiyat durumu güncelleme hatası:", error);
 
       return res.status(500).json({
         message: "Sevkiyat durumu güncellenemedi"
       });
+    } finally {
+      client?.release();
     }
   }
 );

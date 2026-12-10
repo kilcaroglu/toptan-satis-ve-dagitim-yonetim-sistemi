@@ -194,7 +194,8 @@ export default function AdminShipmentsPage({ session }) {
     planned: weekShipments.filter(item => item.status === "PLANNED").length,
     preparing: weekShipments.filter(item => item.status === "PREPARING").length,
     onTheWay: weekShipments.filter(item => item.status === "ON_THE_WAY").length,
-    delivered: weekShipments.filter(item => item.status === "DELIVERED").length
+    delivered: weekShipments.filter(item => item.status === "DELIVERED").length,
+    cancelled: weekShipments.filter(item => item.status === "CANCELLED").length
   }), [weekShipments]);
 
   function changeWeek(amount) {
@@ -394,6 +395,10 @@ export default function AdminShipmentsPage({ session }) {
         <div className="shipment-summary-card">
           <span>Teslim edildi</span>
           <strong>{summary.delivered}</strong>
+        </div>
+        <div className="shipment-summary-card">
+          <span>İptal edildi</span>
+          <strong>{summary.cancelled}</strong>
         </div>
       </div>
 
