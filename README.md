@@ -188,3 +188,9 @@ npm run dev
 GitHub: [@kilcaroglu](https://github.com/kilcaroglu)
 
 **Proje Deposu:** [Toptan Satış ve Dağıtım Yönetim Sistemi](https://github.com/kilcaroglu/toptan-satis-ve-dagitim-yonetim-sistemi)
+
+## Teknik Dokümantasyon
+
+Projenin sistem mimarisi, kullanılan teknolojileri, modülleri,
+dosya yapısı ve çalışma mantığı hakkında ayrıntılı bilgi için
+[Teknik Dokümantasyon](TECHNICAL_DOCUMENTATION.md) dosyasını inceleyebilirsiniz.
